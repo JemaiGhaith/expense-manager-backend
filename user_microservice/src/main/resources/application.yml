@@ -1,0 +1,75 @@
+spring:
+  security:
+    enabled: false
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: ${MAIL_USERNAME:datalake.rh@gmail.com}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+  application:
+    name: USER-MICROSERVICE
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 10MB
+      max-request-size: 10MB
+  web:
+    resources:
+      static-locations: file:${FILE_UPLOAD_DIR:./uploads}/,classpath:/static/
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:expense_app}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:112004}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        jdbc:
+          time_zone: UTC
+
+server:
+  port: ${SERVER_PORT:8083}
+
+eureka:
+  client:
+    register-with-eureka: true
+    fetch-registry: true
+    service-url:
+      defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+    hostname: ${EUREKA_HOSTNAME:localhost}
+    instance-id: ${spring.application.name}:${spring.application.instance_id:${random.value}}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: '*'
+
+file:
+  upload-dir: ${FILE_UPLOAD_DIR:./uploads}
+
+keycloak:
+  server-url: ${KEYCLOAK_SERVER_URL:http://localhost:8090}
+  realm: ${KEYCLOAK_REALM:coral-io_realm}
+  client-id: ${KEYCLOAK_CLIENT_ID:admin-client}
+  client-secret: ${KEYCLOAK_CLIENT_SECRET:vov2JMbDjbDsZQCyJeBZIqcH2W5blsdD}
+
+logging:
+  level:
+    com.netflix.discovery: DEBUG
+    org.springframework.cloud.netflix: DEBUG
