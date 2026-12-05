@@ -1,11 +1,11 @@
 spring:
   security:
-    enabled: false  # ⭐ Désactiver la sécurité pour les test
+    enabled: false
   mail:
     host: smtp.gmail.com
     port: 587
-    username: datalake.rh@gmail.com
-    password: yshwctetiasbkntj
+    username: ${MAIL_USERNAME:datalake.rh@gmail.com}
+    password: ${MAIL_PASSWORD:}
     properties:
       mail:
         smtp:
@@ -16,7 +16,7 @@ spring:
           timeout: 5000
           writetimeout: 5000
   application:
-    name: USER-MICROSERVICE  # Must be UPPERCASE to match gateway
+    name: USER-MICROSERVICE
   servlet:
     multipart:
       enabled: true
@@ -24,11 +24,11 @@ spring:
       max-request-size: 10MB
   web:
     resources:
-      static-locations: file:./uploads/,classpath:/static/
+      static-locations: file:${FILE_UPLOAD_DIR:./uploads}/,classpath:/static/
   datasource:
-    url: jdbc:postgresql://localhost:5432/expense_app
-    username: postgres
-    password: postgres
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:expense_app}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:112004}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
@@ -41,17 +41,17 @@ spring:
           time_zone: UTC
 
 server:
-  port: 8083
+  port: ${SERVER_PORT:8083}
 
 eureka:
   client:
     register-with-eureka: true
     fetch-registry: true
     service-url:
-      defaultZone: http://localhost:8761/eureka/
+      defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE:http://localhost:8761/eureka/}
   instance:
     prefer-ip-address: true
-    hostname: localhost
+    hostname: ${EUREKA_HOSTNAME:localhost}
     instance-id: ${spring.application.name}:${spring.application.instance_id:${random.value}}
 
 management:
@@ -61,17 +61,15 @@ management:
         include: '*'
 
 file:
-  upload-dir: ./uploads
-
+  upload-dir: ${FILE_UPLOAD_DIR:./uploads}
 
 keycloak:
-  server-url: http://localhost:8090
-  realm: coral-io_realm
-  client-id: admin-client
-  client-secret: vov2JMbDjbDsZQCyJeBZIqcH2W5blsdD
-
+  server-url: ${KEYCLOAK_SERVER_URL:http://localhost:8090}
+  realm: ${KEYCLOAK_REALM:coral-io_realm}
+  client-id: ${KEYCLOAK_CLIENT_ID:admin-client}
+  client-secret: ${KEYCLOAK_CLIENT_SECRET:vov2JMbDjbDsZQCyJeBZIqcH2W5blsdD}
 
 logging:
   level:
-    com.netflix.discovery: DEBUG  # Add this for Eureka debugging
+    com.netflix.discovery: DEBUG
     org.springframework.cloud.netflix: DEBUG

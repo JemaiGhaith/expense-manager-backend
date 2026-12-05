@@ -91,7 +91,11 @@ public class AiController {
             RestTemplate rest = new RestTemplate();
             MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
             body.add("file", new ByteArrayResource(file.getBytes()) {
-                @Override public String getFilename() { return file.getOriginalFilename(); }
+                @Override
+                public String getFilename() {
+                    String original = file.getOriginalFilename();
+                    return (original != null && !original.isEmpty()) ? original : "uploaded-accord.pdf";
+                }
             });
             body.add("form_data", formDataJson);
             HttpHeaders headers = new HttpHeaders();
@@ -111,7 +115,11 @@ public class AiController {
             RestTemplate rest = new RestTemplate();
             MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
             body.add("file", new ByteArrayResource(file.getBytes()) {
-                @Override public String getFilename() { return file.getOriginalFilename(); }
+                @Override
+                public String getFilename() {
+                    String original = file.getOriginalFilename();
+                    return (original != null && !original.isEmpty()) ? original : "uploaded-accord.pdf";
+                }
             });
             body.add("form_data", formDataJson);
             HttpHeaders headers = new HttpHeaders();

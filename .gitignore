@@ -1,10 +1,15 @@
+# ================================
+# MAVEN
+# ================================
 target/
 !.mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
 .kotlin
 
-### IntelliJ IDEA ###
+# ================================
+# INTELLIJ IDEA
+# ================================
 .idea/modules.xml
 .idea/jarRepositories.xml
 .idea/compiler.xml
@@ -13,7 +18,9 @@ target/
 *.iml
 *.ipr
 
-### Eclipse ###
+# ================================
+# ECLIPSE
+# ================================
 .apt_generated
 .classpath
 .factorypath
@@ -22,7 +29,9 @@ target/
 .springBeans
 .sts4-cache
 
-### NetBeans ###
+# ================================
+# NETBEANS
+# ================================
 /nbproject/private/
 /nbbuild/
 /dist/
@@ -32,8 +41,62 @@ build/
 !**/src/main/**/build/
 !**/src/test/**/build/
 
-### VS Code ###
+# ================================
+# VS CODE
+# ================================
 .vscode/
 
-### Mac OS ###
+# ================================
+# MAC OS
+# ================================
 .DS_Store
+
+# ================================
+# ENVIRONMENT SECRETS
+# ================================
+.env
+.env.*
+!.env.example
+
+# ================================
+# DOCKER VOLUME DATA
+# ================================
+pg_data/
+ollama_data/
+ai_uploads/
+
+# ================================
+# DATABASE BACKUPS
+# ================================
+_pg_backup/
+*.sql.backup
+*.dump
+
+# ================================
+# UPLOADED FILES
+# ================================
+uploads/
+
+# ================================
+# LOGS
+# ================================
+logs/
+*.log
+*.log.*
+
+# ================================
+# PYTHON
+# ================================
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+env/
+ENV/
+
+# ================================
+# GENERATED FILES
+# ================================
+*.tmp
+*.swp
+*.bak
