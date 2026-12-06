@@ -1,0 +1,342 @@
+networks:
+  microservices-net:
+    driver: bridge
+
+services:
+
+  # ================================
+  # POSTGRESQL DATABASE
+  # ================================
+  postgres:
+    image: postgres:17
+    container_name: postgres
+    ports:
+      - "5433:5432"
+    networks:
+      - microservices-net
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+      - POSTGRES_DB=expense_app
+      - POSTGRES_INITDB_ARGS=--encoding=UTF8 --locale=C
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d expense_app"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # ================================
+  # PYTHON 8000 — ANOMALY DETECTION
+  # ================================
+  anomaly-api:
+    image: coralio/anomaly-api:1.0
+    container_name: anomaly-api
+    ports:
+      - "8000:8000"
+    networks:
+      - microservices-net
+    environment:
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+      - TESSERACT_PATH=/usr/bin/tesseract
+      - POPPLER_PATH=/usr/bin
+      - USE_LLM=true
+      # ✅ CHANGED: host.docker.internal → ollama
+      - OLLAMA_HOST=http://ollama:11434
+      - OLLAMA_URL=http://ollama:11434/api/generate
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - LLM_MODEL=gemma3:4b
+      - LLM_TIMEOUT_SECONDS=900
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # ================================
+  # PYTHON 9000 — AI SERVICE (OCR / FAISS)
+  # ================================
+  ai-service:
+    image: coralio/ai-service:1.0
+    container_name: ai-service
+    ports:
+      - "9000:9000"
+    networks:
+      - microservices-net
+    environment:
+      # ✅ CHANGED: host.docker.internal → ollama
+      - OLLAMA_HOST=http://ollama:11434
+      - OLLAMA_URL=http://ollama:11434/api/generate
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - DATABASE_URL=postgresql://postgres:${DB_PASSWORD}@postgres:5432/expense_app?client_encoding=utf8
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # ================================
+  # KEYCLOAK
+  # ================================
+  keycloak:
+    image: quay.io/keycloak/keycloak:latest
+    container_name: keycloak
+    command: start-dev --import-realm
+    ports:
+      - "8090:8080"
+    networks:
+      - microservices-net
+    environment:
+      - KEYCLOAK_ADMIN=admin
+      - KEYCLOAK_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD}
+      - KC_HOSTNAME=http://localhost:8090
+      - KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true
+      - KC_HOSTNAME_STRICT=false
+      - KC_HTTP_PORT=8080
+      - KC_HTTP_ENABLED=true
+    volumes:
+      - ./coral-io-realm.json:/opt/keycloak/data/import/realm.json
+      - ./coral-io-theme/coral-io-theme:/opt/keycloak/themes/coral-io-theme
+    restart: unless-stopped
+
+  # ================================
+  # CONFIG SERVER
+  # ================================
+  config-server:
+    image: coralio/config-server:1.0
+    container_name: config-server
+    ports:
+      - "9999:9999"
+    networks:
+      - microservices-net
+    environment:
+      - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI=http://host.docker.internal:8090/realms/coral-io_realm/protocol/openid-connect/certs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # ================================
+  # EUREKA SERVER
+  # ================================
+  eureka-server:
+    image: coralio/eureka-server:1.0
+    container_name: eureka-server
+    ports:
+      - "8761:8761"
+    networks:
+      - microservices-net
+    environment:
+      - SPRING_CLOUD_CONFIG_ENABLED=false
+    restart: unless-stopped
+
+  # ================================
+  # API GATEWAY
+  # ================================
+  gateway:
+    image: coralio/gateway:1.0
+    container_name: gateway
+    ports:
+      - "8888:8888"
+    networks:
+      - microservices-net
+    environment:
+      - EUREKA_URI=http://eureka-server:8761/eureka
+      - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI=http://host.docker.internal:8090/realms/coral-io_realm/protocol/openid-connect/certs
+      - SPRING_CLOUD_GATEWAY_GLOBALCORS_CORS-CONFIGURATIONS_[/**]_ALLOWEDORIGINS=http://localhost:4200
+      - SPRING_CLOUD_GATEWAY_GLOBALCORS_CORS-CONFIGURATIONS_[/**]_ALLOWEDMETHODS=GET,POST,PUT,DELETE,OPTIONS
+      - SPRING_CLOUD_GATEWAY_GLOBALCORS_CORS-CONFIGURATIONS_[/**]_ALLOWEDHEADERS=*
+      - SPRING_CLOUD_GATEWAY_GLOBALCORS_CORS-CONFIGURATIONS_[/**]_ALLOWCREDENTIALS=true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # ================================
+  # EXPENSE SERVICE
+  # ================================
+  expense-service:
+    image: coralio/expense-service:1.0
+    container_name: expense-service
+    ports:
+      - "8082:8082"
+    networks:
+      - microservices-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=${DB_PASSWORD}
+      - SPRING_CLOUD_CONFIG_URI=http://config-server:9999
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka
+      - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI=http://host.docker.internal:8090/realms/coral-io_realm/protocol/openid-connect/certs
+      - PYTHON_AI_URL=http://ai-service:9000
+      - AI_ANOMALY_URL=http://ai-service:9000/detect-anomaly-ai
+      - AI_ACCORD_ANALYZE_URL=http://ai-service:9000/analyze-for-accord
+      - AI_FAISS_ADD_URL=http://ai-service:9000/add-to-index
+      - AI_FAISS_ADD_ACCORD_URL=http://ai-service:9000/add-accord-to-index
+      - AI_COMPARE_LINE_WITH_INVOICE_URL=http://ai-service:9000/compare-line-with-invoice
+      - AI_FULL_ANALYSIS_URL=http://anomaly-api:8000/analyze-full
+      - AI_VALIDATE_FROM_JSON_URL=http://ai-microservice:8085/api/ai/validate-from-json
+      - AI_CHECK_DUPLICATE_URL=http://ai-microservice:8085/api/ai/check-duplicate-from-text
+      - NOTIFICATION_SERVICE_URL=http://notification-service:8087
+      - USER_SERVICE_URL=http://user-service:8083
+      - PROJECT_SERVICE_URL=http://expense-service:8082
+      - GATEWAY_URL=http://gateway:8888
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # ================================
+  # USER SERVICE
+  # ================================
+  user-service:
+    image: coralio/user-service:1.0
+    container_name: user-service
+    ports:
+      - "8083:8083"
+    networks:
+      - microservices-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=${DB_PASSWORD}
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka
+      - KEYCLOAK_SERVER_URL=http://host.docker.internal:8090
+      - EXPENSE_SERVICE_URL=http://expense-service:8082
+      - MAIL_USERNAME=${MAIL_USERNAME}
+      - MAIL_PASSWORD=${MAIL_PASSWORD}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # ================================
+  # NOTIFICATION SERVICE
+  # ================================
+  notification-service:
+    image: coralio/notification-service:1.0
+    container_name: notification-service
+    ports:
+      - "8087:8087"
+    networks:
+      - microservices-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_NAME=notification_db
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka
+      - EUREKA_INSTANCE_HOSTNAME=notification-service
+      - EUREKA_HOSTNAME=notification-service
+      - CONFIG_SERVICE_URL=http://config-server:9999
+      - MAIL_USERNAME=${MAIL_USERNAME}
+      - MAIL_PASSWORD=${MAIL_PASSWORD}
+      - FRONTEND_URL=http://localhost:4200
+      - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI=http://host.docker.internal:8090/realms/coral-io_realm/protocol/openid-connect/certs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # ================================
+  # CHATBOT SERVICE
+  # ================================
+  chatbot-service:
+    image: coralio/chatbot-service:1.0
+    container_name: chatbot-service
+    ports:
+      - "8086:8086"
+    networks:
+      - microservices-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_NAME=expense_app
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka
+      - GATEWAY_URL=http://gateway:8888
+      # ✅ CHANGED: host.docker.internal → ollama
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - SPRING_APPLICATION_NAME=chatbot-microservice
+      - SERVER_PORT=8086
+      - EUREKA_INSTANCE_HOSTNAME=chatbot-service
+      - EUREKA_INSTANCE_NON_SECURE_PORT=8086
+      - EUREKA_CLIENT_ENABLED=true
+      - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI=http://host.docker.internal:8090/realms/coral-io_realm/protocol/openid-connect/certs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # ================================
+  # AI MICROSERVICE
+  # ================================
+  ai-microservice:
+    image: coralio/ai-microservice:1.0
+    container_name: ai-microservice
+    ports:
+      - "8085:8085"
+    networks:
+      - microservices-net
+    environment:
+      - PYTHON_AI_URL=http://ai-service:9000
+      - PYTHON_CHECK_ACCORD_DUPLICATE_URL=http://ai-service:9000/check-duplicate-accord
+      - PYTHON_ANALYZE_URL=http://anomaly-api:8000/analyze
+      - PYTHON_COMPARE_ACCORD_URL=http://anomaly-api:8000/compare-accord-form
+      - PYTHON_ANALYZE_FULL_URL=http://anomaly-api:8000/analyze-full
+      - UPLOADS_DIR=/app/uploads
+      - TESSERACT_DATAPATH=/usr/share/tessdata
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka
+      - SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI=http://host.docker.internal:8090/realms/coral-io_realm/protocol/openid-connect/certs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ai_uploads:/app/uploads
+    restart: unless-stopped
+
+  # ================================
+  # OLLAMA (LLM ENGINE)
+  # ================================
+  ollama:
+    build:
+      context: .
+      dockerfile: Dockerfile-ollama
+    container_name: ollama
+    ports:
+      - "11434:11434"
+    networks:
+      - microservices-net                  # ✅ NEW — critical for ollama:11434 DNS
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
+  # ================================
+  # FRONTEND
+  # ================================
+  frontend:
+    image: coralio-frontend:latest
+    container_name: frontend
+    ports:
+      - "4200:80"
+    networks:
+      - microservices-net
+    restart: unless-stopped
+
+# ================================
+# PERSISTENT VOLUMES
+# ================================
+volumes:
+  ai_uploads:
+  pg_data:
+  ollama_data:
